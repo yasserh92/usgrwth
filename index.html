@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>USGRWTH Treemap</title>
+<style>
+:root{--bg:#12161c;--panel:#1a2029;--line:#2a323d;--text:#e8ecf1;--muted:#8d98a6}
+html[data-theme=light]{--bg:#eef1f5;--panel:#ffffff;--line:#d3d9e1;--text:#1b2330;--muted:#5d6978}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:"Segoe UI",Tahoma,sans-serif;overflow:hidden}
+#app{display:flex;flex-direction:column;height:100%}
+header{display:flex;align-items:center;gap:16px;padding:12px 18px;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;font-weight:600;margin:0}
+header .sub{color:var(--muted);font-size:13px}
+header .sp{flex:1}
+#status{font-size:13px;color:var(--muted)}
+#status.off{color:#d9a35b}
+button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}
+button:hover{border-color:#4a5666}
+#wrap{flex:1;position:relative;margin:12px 18px 16px}
+#map{position:absolute;inset:0;direction:ltr;border:2px solid #5b45c9;border-radius:10px;overflow:hidden}
+.tile{position:absolute;cursor:pointer;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#fff;border:2px solid var(--bg);transition:filter .15s;text-align:center;background-image:linear-gradient(160deg,rgba(255,255,255,.12),rgba(0,0,0,.16))}
+.lg{display:flex;align-items:center;justify-content:center}
+.lg img{width:100%;height:100%;object-fit:contain;filter:brightness(0) invert(1)}
+.lg svg{width:100%;height:100%}
+.wm{white-space:nowrap;font-weight:700;line-height:1.05;text-align:center}
+.lb{font-weight:500;line-height:1;opacity:.95}
+.tk{opacity:.7;font-weight:600;line-height:1}
+.tile:hover{filter:brightness(1.18)}
+.tile.sel{outline:2px solid #fff;outline-offset:-3px}
+.badge{background:#fff;border-radius:22%;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.badge img{width:78%;height:78%;object-fit:contain}
+.badge b{color:#333;font-size:60%}
+.pc{font-weight:800;line-height:1}
+#panel{position:absolute;top:0;bottom:0;left:0;width:310px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:20px;transform:translateX(-340px);transition:transform .2s;z-index:5;overflow:auto}
+#panel.open{transform:none}
+#panel .x{position:absolute;top:10px;right:10px;padding:2px 9px}
+#panel .head{display:flex;gap:12px;align-items:center;margin-bottom:18px}
+#panel .badge{width:52px;height:52px;flex:none}
+#panel h2{margin:0;font-size:17px}
+#panel .tkr{color:var(--muted);font-size:13px;direction:ltr;text-align:right}
+.row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.row span:first-child{color:var(--muted)}
+.row span:last-child{direction:ltr}
+.row .up{color:#5fc08a}.row .dn{color:#e0766f}
+#panel button.go{margin-top:18px;width:100%}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:15px}
+@media(max-width:700px){
+  header{flex-wrap:wrap;gap:8px;padding:10px 12px}
+  header .sub{display:none}
+  #status{order:5;width:100%;font-size:12px}
+  #wrap{margin:8px}
+  #panel{top:auto;left:0;right:0;bottom:0;width:auto;max-height:68%;transform:translateY(110%);border-radius:14px 14px 0 0}
+  #panel.open{transform:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>صندوق USGRWTH</h1>
+    <span class="sub">Lunate S&amp;P US Shariah Growth</span>
+    <span class="sp"></span>
+    <span id="status"></span>
+    <button id="themeBtn" onclick="toggleTheme()">الوضع الفاتح</button>
+    <button onclick="loadData()">تحديث</button>
+  </header>
+  <div id="wrap">
+    <div id="msg">جارٍ التحميل…</div>
+    <div id="map"></div>
+    <div id="panel"></div>
+  </div>
+</div>
+<script>
+let DATA=[], selected=null;
+
+const MS='<svg viewBox="0 0 22 22"><rect x="1" y="1" width="10" height="10" fill="#f25022"/><rect x="12" y="1" width="10" height="10" fill="#7fba00"/><rect x="1" y="12" width="10" height="10" fill="#00a4ef"/><rect x="12" y="12" width="10" height="10" fill="#ffb900"/></svg>';
+const MA='<svg viewBox="0 0 48 30"><circle cx="17" cy="15" r="14" fill="#eb001b"/><circle cx="31" cy="15" r="14" fill="#f79e1b"/><path d="M24 4.2a14 14 0 0 1 0 21.6a14 14 0 0 1 0-21.6z" fill="#ff5f00"/></svg>';
+const AMZ='<svg viewBox="0 0 120 50"><text x="60" y="30" text-anchor="middle" font-family="Segoe UI,Arial" font-weight="700" font-size="27" fill="#fff">amazon</text><path d="M20 38Q60 56 100 38" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></svg>';
+const CVX='<svg viewBox="0 0 40 46"><polygon points="3,4 37,4 37,16 20,26 3,16" fill="#1d7fe0"/><polygon points="3,22 20,32 37,22 37,33 20,43 3,33" fill="#d0222d"/></svg>';
+// c=لون المربع  f=ملف لوغو  s=SVG مدمج  t=لوغو نصي  l=اسم تحت اللوغو
+const B={
+AAPL:{c:'#6b7385',f:1,l:'Apple'}, MSFT:{c:'#0a6cf0',s:MS,l:'Microsoft'}, NVDA:{c:'#6cc22a',f:1,l:'NVIDIA'},
+AMZN:{c:'#fb8c1a',s:AMZ,l:'Amazon.com'}, GOOGL:{c:'#dc2f3a',t:'Alphabet',l:'Alphabet Class A'}, GOOG:{c:'#e8303e',t:'Alphabet',l:'Alphabet Class C'},
+AVGO:{c:'#8a2aa8',f:1,l:'BROADCOM'}, META:{c:'#1473f0',f:1,l:'Meta'}, LLY:{c:'#f0286e',t:'Lilly',ts:'italic 700 Georgia,serif',l:'Eli Lilly'},
+TSLA:{c:'#c0212a',f:1,l:'TESLA'}, AMD:{c:'#0f8a7a',f:1}, V:{c:'#0b4fb8',f:1}, MU:{c:'#0aa0aa',f:1},
+XOM:{c:'#b0182a',t:'ExxonMobil'}, JNJ:{c:'#0f2f66',t:'Johnson&Johnson',tc:'#ee5a48',ts:'italic 700 Georgia,serif'},
+ABBV:{c:'#5b2a8a',f:1,l:'abbvie'}, MA:{c:'#1566c8',s:MA,l:'mastercard'}, CVX:{c:'#0b5fc4',s:CVX,l:'Chevron'},
+PG:{c:'#0f6fd8',t:'P&G',ts:'italic 700 Georgia,serif'}, KO:{c:'#e02a35',f:1}, CSCO:{c:'#1fa0dc',f:1},
+HD:{c:'#fb6a0a',t:'THE HOME DEPOT'}, PLTR:{c:'#0b2a50',f:1,l:'Palantir'}, MRK:{c:'#0f4f9a',f:1,l:'MERCK'}, UNH:{c:'#0f3f8f',t:'UNITEDHEALTH GROUP'},
+RTX:{c:'#1c1c1c',t:'RTX'}, INTC:{c:'#0f5fd0',f:1}, AMAT:{c:'#0a8f9f',t:'APPLIED MATERIALS'}, LRCX:{c:'#5b2a9a',t:'Lam Research'},
+ORCL:{c:'#d4202e',f:1}, NFLX:{c:'#b3131b',f:1}, QCOM:{c:'#2a52be',f:1}, INTU:{c:'#1f6fd0',f:1}, NKE:{c:'#4b5563',f:1},
+UBER:{c:'#2b2f36',f:1}, BA:{c:'#1f4fa8',f:1}, CAT:{c:'#c28a0a',f:1}, SYK:{c:'#b8960f',f:1}, ABT:{c:'#1f5fb8',f:1},
+CASH:{c:'#6b7385'}
+};
+function logoHTML(d,w,h){
+  const b=B[d.ticker]||{};
+  if(d.wlogo) return d.wsvg
+    ? `<div class="lg" style="width:${h}px;height:${h}px;background:#fff;border-radius:22%;padding:${h*.1}px"><img style="filter:none" src="${d.wlogo}"></div>`
+    : `<div class="lg" style="width:${w}px;height:${h}px"><img style="filter:none" src="${d.wlogo}"></div>`;
+  if(b.s) return `<div class="lg" style="width:${w}px;height:${h}px">${b.s}</div>`;
+  if(b.f) return `<div class="lg" style="width:${w}px;height:${h}px"><img src="logos/${d.ticker}.svg"></div>`;
+  if(b.t){const fs=Math.max(9,Math.min(h*.6,w/(b.t.length*.52)));
+    return `<div class="wm" style="font:${b.ts||'700 Segoe UI,sans-serif'};font-size:${fs}px;color:${b.tc||'#fff'};${b.t.includes(' ')&&b.t.length>13?'white-space:normal;':''}">${b.t.replace(' GROUP','<br>GROUP').replace('THE HOME DEPOT','THE<br>HOME DEPOT').replace('APPLIED MATERIALS','APPLIED<br>MATERIALS')}</div>`;}
+  if(d.logo) return `<div class="lg" style="width:${h}px;height:${h}px;background:#fff;border-radius:22%;padding:${h*.1}px"><img style="filter:none" src="${d.logo}"></div>`;
+  return `<div class="wm" style="font-size:${Math.max(10,h*.5)}px">${d.ticker||''}</div>`;
+}
+
+const $=id=>document.getElementById(id);
+function setTheme(t){
+  document.documentElement.dataset.theme=t;
+  $('themeBtn').textContent=t==='dark'?'الوضع الفاتح':'الوضع الداكن';
+  try{localStorage.setItem('theme',t)}catch(e){}
+}
+function toggleTheme(){ setTheme(document.documentElement.dataset.theme==='light'?'dark':'light'); }
+let _t='dark'; try{_t=localStorage.getItem('theme')||'dark'}catch(e){}
+window.addEventListener('DOMContentLoaded',()=>setTheme(_t));
+const KEEP=new Set(['AAPL','TSLA','ABBV','META','AMZN','LLY','GOOGL','GOOG']);
+const DESC={GOOGL:'مع حق التصويت (صوت للسهم)',GOOG:'بدون حق التصويت'};
+function setStatus(t){ $('status').textContent=t; $('status').className=''; if(!DATA.length) $('msg').textContent=t; }
+
+function squarify(items,x,y,w,h){
+  const tot=items.reduce((a,i)=>a+i.v,0), k=w*h/tot, out=[]; let row=[];
+  items.forEach(i=>i.a=i.v*k);
+  const sum=r=>r.reduce((a,i)=>a+i.a,0);
+  const worst=(r,s)=>{const t=sum(r),mx=Math.max(...r.map(i=>i.a)),mn=Math.min(...r.map(i=>i.a));return Math.max(s*s*mx/(t*t),t*t/(s*s*mn));};
+  const place=r=>{const t=sum(r);
+    if(w>=h){const rw=t/h;let yy=y;r.forEach(i=>{const hh=i.a/rw;out.push({d:i.d,x,y:yy,w:rw,h:hh});yy+=hh;});x+=rw;w-=rw;}
+    else{const rh=t/w;let xx=x;r.forEach(i=>{const ww=i.a/rh;out.push({d:i.d,x:xx,y,w:ww,h:rh});xx+=ww;});y+=rh;h-=rh;}};
+  for(const it of items){const s=Math.min(w,h);
+    if(row.length&&worst([...row,it],s)>worst(row,s)){place(row);row=[];}
+    row.push(it);}
+  if(row.length)place(row);
+  return out;
+}
+
+function layout(){
+  if(!DATA.length)return;
+  const m=$('map'), W=m.clientWidth, H=m.clientHeight;
+  const items=DATA.filter(d=>d.weight>0).sort((a,b)=>b.weight-a.weight).map(d=>({v:d.weight,d}));
+  m.innerHTML='';
+  squarify(items,0,0,W,H).forEach(t=>{
+    const d=t.d, el=document.createElement('div'), s=Math.min(t.w,t.h);
+    el.className='tile'+(selected===d.name?' sel':'');
+    const col=(B[d.ticker]||{}).c||d.color;
+    el.style.cssText=`left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;background-color:${col}`;
+    el.title=`${d.name} (${d.ticker}) — ${d.weight.toFixed(2)}%`;
+    const b=B[d.ticker]||{};
+    if(d.is_cash){
+      el.innerHTML=s<55?`<div class="wm" style="font-size:13px">CASH <span style="opacity:.85">${d.weight.toFixed(2)}%</span></div>`:(s>=75&&d.wlogo?logoHTML(d,Math.min(t.w*.5,s*.3*(d.wsvg?1:d.wa)),s*.3):'')+`<div class="wm" style="font-size:${Math.max(12,Math.min(s*.26,34))}px">CASH</div><div class="pc" style="font-size:${Math.max(11,Math.min(s*.2,26))}px;opacity:.85">${d.weight.toFixed(2)}%</div>`;
+    } else if(s>40){
+      const lh=Math.max(16,Math.min(s*.34,86)), lw=Math.min(t.w*.74, lh*(d.wlogo?(d.wsvg?1:d.wa):(b.t||b.s&&b.s===AMZ?4.2:(b.f&&['V','CSCO','INTC','MU','ORCL','AVGO','QCOM','PLTR','MRK','KO','ABBV','AMD'].includes(d.ticker)?3.4:1.4))));
+      let html=logoHTML(d,lw,lh);
+      if(b.l&&s>70&&(!d.wlogo||KEEP.has(d.ticker))) html+=`<div class="lb" style="font-size:${Math.max(10,Math.min(s*.12,22))}px">${b.l}</div>`;
+      if(DESC[d.ticker]&&s>110&&t.w>150) html+=`<div class="lb" style="font-size:${Math.max(10,Math.min(s*.075,14))}px;opacity:.85;max-width:94%;white-space:nowrap">${DESC[d.ticker]}</div>`;
+      if(s>56) html+=`<div class="pc" style="font-size:${Math.max(11,Math.min(s*.2,46))}px">${d.weight.toFixed(2)}%</div>`;
+      if(s>130) html+=`<div class="tk" style="font-size:${Math.max(10,Math.min(s*.075,15))}px">${d.ticker}</div>`;
+      el.innerHTML=html;
+    }
+    el.onclick=()=>openPanel(d);
+    m.appendChild(el);
+  });
+}
+
+const fmt=(n,c)=>n==null?'—':n.toLocaleString('en-US',{maximumFractionDigits:2})+(c?' '+c:'');
+function openPanel(d){
+  selected=d.name; layout();
+  const rank=DATA.filter(x=>!x.is_cash).sort((a,b)=>b.weight-a.weight).findIndex(x=>x.name===d.name)+1;
+  const ch=d.change==null?'—':`<span class="${d.change>=0?'up':'dn'}">${d.change>=0?'+':''}${d.change.toFixed(2)}%</span>`;
+  const bb=B[d.ticker]||{}; const logo=d.logo?`<img src="${d.logo}">`:(bb.f?`<img src="logos/${d.ticker}.svg" style="filter:brightness(0)">`:`<b>${(d.ticker||'?').slice(0,3)}</b>`);
+  $('panel').innerHTML=`
+    <button class="x" onclick="closePanel()">✕</button>
+    <div class="head">${d.is_cash?'':`<div class="badge">${logo}</div>`}<div><h2>${d.name}</h2><div class="tkr">${d.ticker}</div></div></div>
+    <div class="row"><span>الوزن في الصندوق</span><span>${d.weight.toFixed(2)}%</span></div>
+    ${d.is_cash?'':`<div class="row"><span>الترتيب</span><span>#${rank}</span></div>`}
+    ${DESC[d.ticker]?`<div class="row"><span>نوع السهم</span><span style="direction:rtl">${DESC[d.ticker]}</span></div>`:''}
+    <div class="row"><span>القطاع</span><span style="direction:rtl">${d.sector||'—'}</span></div>
+    ${d.is_cash?'':`<div class="row"><span>آخر سعر</span><span>${fmt(d.price,d.currency)}</span></div>
+    <div class="row"><span>التغير اليومي</span><span>${ch}</span></div>
+    <div class="row"><span>أعلى / أدنى 52 أسبوع</span><span>${fmt(d.hi)} / ${fmt(d.lo)}</span></div>
+    <button class="go" onclick="window.open('${d.url}','_blank')">فتح في Yahoo Finance</button>`}`;
+  $('panel').classList.add('open');
+}
+function closePanel(){ selected=null; $('panel').classList.remove('open'); layout(); }
+
+function render(p){
+  DATA=p.rows; $('msg').style.display='none';
+  const s=$('status');
+  s.textContent='آخر تحديث للبيانات: '+(p.iso?new Date(p.iso).toLocaleString('ar-IQ',{dateStyle:'medium',timeStyle:'short'}):'')+` — ${DATA.length} بنداً`;
+  s.className='';
+  layout();
+}
+async function loadData(){
+  try{
+    const r=await fetch('data.json?'+Date.now(),{cache:'no-store'});
+    if(!r.ok) throw new Error(r.status);
+    render(await r.json());
+  }catch(e){
+    if(!DATA.length) setStatus('لا توجد بيانات بعد — شغّل خطوة التحديث (Actions) مرة واحدة.');
+  }
+}
+window.addEventListener('DOMContentLoaded',loadData);
+setInterval(loadData,30*60*1000);
+window.addEventListener('resize',layout);
+</script>
+</body>
+</html>
