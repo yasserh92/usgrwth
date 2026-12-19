@@ -1,7 +1,7 @@
 name: update-data
 on:
   schedule:
-    - cron: "0 5,21 * * 1-5"   # أيام العمل: 05:00 و21:00 بتوقيت UTC
+    - cron: "0 5,15 * * *"   # أيام العمل: 05:00 و21:00 بتوقيت UTC
   workflow_dispatch:            # تشغيل يدوي
 permissions:
   contents: write
